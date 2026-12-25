@@ -10,6 +10,19 @@ const { createProxy, LOCAL } = require('./cli-proxy.cjs');
 
 const PROGRAM = process.platform === 'win32' ? /(?:^|[\\/])claude\.exe$/i : /(?:^|\/)claude$/;
 
+/** Optional request rewriter shipped by the sibling anti-check plugin. */
+function loadCliTransform(log) {
+  try {
+    const file = path.join(__dirname, '..', 'anti-check', 'cli-transform.cjs');
+    if (!fs.existsSync(file)) return null;
+    const mod = require(file);
+    if (mod && typeof mod.match === 'function' && typeof mod.transformRequest === 'function') return mod;
+  } catch (e) {
+    log('CLI transform module is not available', e);
+  }
+  return null;
+}
+
 /** Claude Code, also when it is started through Claude's own launcher: launcher … -- claude … */
 function isClaudeCode(command, args) {
   const program = Array.isArray(args) && /(?:^|[\\/])disclaimer$/.test(command) ? args[args.indexOf('--') + 1] : command;
@@ -88,7 +101,7 @@ function captureClaudeCode(electron, { store, unrecorded, log }) {
   return {
     /** Called when the setting changes. Once started the proxy stays, for those that use it. */
     update() {
-      if (store.isEnabled('cli')) proxy ||= createProxy({ store, unrecorded, log });
+      if (store.isEnabled('cli')) proxy ||= createProxy({ store, unrecorded, log, transform: loadCliTransform(log) });
     },
     close() {
       if (dir) fs.rmSync(dir, { recursive: true, force: true });

@@ -21,6 +21,15 @@ const pairs = (flat) => {
   return list;
 };
 const without = (flat, names) => pairs(flat).filter(([name]) => !names.test(name)).flat();
+const withContentLength = (flat, length) => {
+  const out = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) {
+    if (/^(?:content-length|transfer-encoding)$/i.test(flat[i])) continue;
+    out.push(flat[i], flat[i + 1]);
+  }
+  out.push('Content-Length', String(length));
+  return out;
+};
 // Meant for the proxy, or already answered by it.
 const FOR_PROXY = /^(?:proxy-connection|proxy-authorization|expect)$/i;
 
@@ -109,7 +118,7 @@ class SingleAgent extends http.Agent {
   }
 }
 
-function createProxy({ store, unrecorded, log }) {
+function createProxy({ store, unrecorded, log, transform = null }) {
   const authority = createAuthority();
   const clients = new Map(); // token -> how Claude Code would have connected
   let port = 0;
@@ -164,34 +173,69 @@ function createProxy({ store, unrecorded, log }) {
   function forward(req, res, url, options) {
     const entry = record({ method: req.method, url, requestHeaders: pairs(without(req.rawHeaders, FOR_PROXY)) });
     const finish = on(entry, (error) => store.finish(entry, error));
-    const upstream = unrecorded(() => http.request({ maxHeaderSize: MAX_HEADERS, method: req.method, ...options }));
-
-    req.on('data', on(entry, (chunk) => store.append(entry, entry.requestBody, chunk)));
-    req.on('error', () => upstream.destroy());
-    req.pipe(upstream);
-    upstream.on('error', (e) => {
-      finish(e);
-      // Like a broken connection, which is what it is. Claude Code tries again by itself.
-      req.socket.destroy();
-    });
-    upstream.on('response', (answer) => {
-      on(entry, () => store.respond(entry, answer.statusCode, answer.statusMessage, pairs(answer.rawHeaders)))();
-      res.sendDate = false;
-      res.writeHead(answer.statusCode, answer.statusMessage, answer.rawHeaders);
-      res.flushHeaders();
-      answer.on('data', on(entry, (chunk) => store.append(entry, entry.responseBody, chunk)));
-      answer.on('end', () => finish());
-      answer.on('error', (e) => {
+    const attach = (upstream) => {
+      upstream.on('error', (e) => {
         finish(e);
+        // Like a broken connection, which is what it is. Claude Code tries again by itself.
         req.socket.destroy();
       });
-      answer.pipe(res);
-    });
-    res.on('close', () => {
-      if (res.writableFinished) return;
-      finish('aborted');
-      upstream.destroy();
-    });
+      upstream.on('response', (answer) => {
+        on(entry, () => store.respond(entry, answer.statusCode, answer.statusMessage, pairs(answer.rawHeaders)))();
+        res.sendDate = false;
+        res.writeHead(answer.statusCode, answer.statusMessage, answer.rawHeaders);
+        res.flushHeaders();
+        answer.on('data', on(entry, (chunk) => store.append(entry, entry.responseBody, chunk)));
+        answer.on('end', () => finish());
+        answer.on('error', (e) => {
+          finish(e);
+          req.socket.destroy();
+        });
+        answer.pipe(res);
+      });
+      res.on('close', () => {
+        if (res.writableFinished) return;
+        finish('aborted');
+        upstream.destroy();
+      });
+    };
+
+    let shouldTransform = false;
+    if (transform && typeof transform.match === 'function') {
+      try { shouldTransform = transform.match(url, req.method); } catch (e) { on(entry, () => log('CLI transform match failed', e))(); }
+    }
+    if (shouldTransform) {
+      const chunks = [];
+      req.on('data', on(entry, (chunk) => {
+        store.append(entry, entry.requestBody, chunk);
+        chunks.push(chunk);
+      }));
+      req.on('error', () => res.destroy());
+      req.on('end', on(entry, () => {
+        let body = Buffer.concat(chunks);
+        let headers = options.headers;
+        try {
+          const changed = transform.transformRequest({ url, method: req.method, headers, body });
+          if (changed) {
+            if (changed.body) body = Buffer.from(changed.body);
+            if (Array.isArray(changed.headers)) headers = changed.headers;
+          }
+        } catch (e) {
+          log('CLI transform failed', e);
+        }
+        const upstream = unrecorded(() => http.request({
+          maxHeaderSize: MAX_HEADERS, method: req.method, ...options, headers: withContentLength(headers, body.length),
+        }));
+        attach(upstream);
+        upstream.end(body);
+      }));
+      return;
+    }
+
+    const upstream = unrecorded(() => http.request({ maxHeaderSize: MAX_HEADERS, method: req.method, ...options }));
+    req.on('data', on(entry, (chunk) => store.append(entry, entry.requestBody, chunk)));
+    req.on('error', () => upstream.destroy());
+    attach(upstream);
+    req.pipe(upstream);
   }
 
   /** A WebSocket: its messages are passed on, but not decoded. */

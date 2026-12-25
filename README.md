@@ -68,7 +68,7 @@ jq -r '[.time, .method, .status, .url] | @tsv' "$(date +%F).jsonl"
 | Claude Code | 桌面端在本机启动的 Claude Code 的 HTTP 和 HTTPS 请求 | 本机代理，见[监控 Claude Code](#监控-claude-code) |
 | 页面 | `claude.ai`、`app://localhost`、`claude-ui://bundle` 页面及其 Worker 的请求 | DevTools 协议的 `Network` 域 |
 
-插件不修改或拦截请求。除 Claude Code 要经过本机代理外，其他来源都只是旁听。没有使用 `session.webRequest`：它每个事件只能有一个监听器，会顶掉 Claude 自己的。
+默认不修改或拦截请求。若同级安装了 `anti-check` 并提供 `cli-transform.cjs`，Claude Code 代理会在转发前调用它改写遥测和 `/v1/messages` 里的设备/会话标识字段；模型正文、system prompt 和工具定义不改。其他来源仍然只旁听。没有使用 `session.webRequest`：它每个事件只能有一个监听器，会顶掉 Claude 自己的。
 
 ## 看不到什么
 
