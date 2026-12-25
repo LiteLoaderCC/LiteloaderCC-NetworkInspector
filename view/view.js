@@ -5,15 +5,18 @@ const TEXT = {
     title: 'Network inspector', pause: 'Pause', resume: 'Resume', clear: 'Clear', exportHar: 'Export HAR…',
     search: 'Filter by address, method or status', showStatic: 'Scripts, styles and images', empty: 'No requests yet',
     noMatch: 'No request matches the filter', time: 'Time', method: 'Method', status: 'Status', source: 'Source', host: 'Host',
-    path: 'Path', kind: 'Type', size: 'Size', duration: 'Duration', net: 'Electron', node: 'Node.js', page: 'Page',
+    path: 'Path', kind: 'Type', size: 'Received', duration: 'Duration', net: 'Electron', node: 'Node.js', page: 'Page', cli: 'Claude Code', sent: 'Uploaded',
     pending: 'pending', failed: 'failed', close: 'Close', general: 'General', requestHeaders: 'Request headers',
     requestBody: 'Request body', responseHeaders: 'Response headers', responseBody: 'Response body', messages: 'Messages',
     error: 'Error', redirect: 'Redirect', binary: (n) => `Binary data, ${n}`, truncated: 'Only the beginning was kept',
-    dropped: 'No longer kept, to save memory', sent: 'sent', received: 'received', gone: 'This request is no longer kept',
+    dropped: 'No longer kept, to save memory', frameSent: 'sent', frameReceived: 'received', gone: 'This request is no longer kept',
+    tunnel: 'Not decrypted, usually because it was made by a program that Claude Code runs, such as git or curl. Only the host and the size are known.',
+    hosts: 'Destinations', requests: 'Requests', allHosts: (n) => `${n} hosts. Click one to show only its requests.`,
     passedOn: 'Electron passed this straight on to a page. The same request with the source “Page” has its content.',
     showSecrets: 'Credentials', copy: 'Copy…', copied: 'Copied', parameters: 'Address parameters', addedNote: 'added by Electron',
     formats: { curl: 'Copy as cURL', fetch: 'Copy as JavaScript fetch', python: 'Copy as Python requests', url: 'Copy address', requestBody: 'Copy request body', responseBody: 'Copy response body', json: 'Copy everything as JSON' },
     problems: {
+      tunnel: 'This connection was not decrypted, so there is no request to copy',
       gone: 'This request is no longer kept', scheme: 'Only http and https requests can be copied like this', empty: 'There is no body',
       truncated: 'The request body was not kept completely. Raise the limit in the settings of the plugin.', dropped: 'The body was dropped to save memory',
       binary: 'The body is binary data. To copy it as part of a command, show credentials first.',
@@ -23,15 +26,18 @@ const TEXT = {
     title: '网络抓包', pause: '暂停', resume: '继续', clear: '清空', exportHar: '导出 HAR…',
     search: '按网址、方法或状态码筛选', showStatic: '显示脚本、样式和图片', empty: '还没有请求',
     noMatch: '没有符合筛选条件的请求', time: '时间', method: '方法', status: '状态', source: '来源', host: '主机',
-    path: '路径', kind: '类型', size: '大小', duration: '耗时', net: 'Electron', node: 'Node.js', page: '页面',
+    path: '路径', kind: '类型', size: '下载', duration: '耗时', net: 'Electron', node: 'Node.js', page: '页面', cli: 'Claude Code', sent: '上传',
     pending: '进行中', failed: '失败', close: '关闭', general: '概览', requestHeaders: '请求头',
     requestBody: '请求正文', responseHeaders: '响应头', responseBody: '响应正文', messages: '消息',
     error: '错误', redirect: '重定向', binary: (n) => `二进制数据，${n}`, truncated: '只保留了开头部分',
-    dropped: '为节省内存已丢弃', sent: '发送', received: '接收', gone: '这条请求已经不在记录里',
+    dropped: '为节省内存已丢弃', frameSent: '发送', frameReceived: '接收', gone: '这条请求已经不在记录里',
+    tunnel: '没有解密：通常由 Claude Code 执行的程序发出，例如 git 或 curl，只知道域名和大小。',
+    hosts: '目的地', requests: '请求数', allHosts: (n) => `共 ${n} 个域名，点击后只看它的请求。`,
     passedOn: 'Electron 把正文直接转给了页面，内容请看来源为“页面”的同一条请求。',
     showSecrets: '显示登录凭据', copy: '复制…', copied: '已复制', parameters: '网址参数', addedNote: '由 Electron 添加',
     formats: { curl: '复制为 cURL', fetch: '复制为 JavaScript fetch', python: '复制为 Python requests', url: '复制网址', requestBody: '复制请求正文', responseBody: '复制响应正文', json: '复制全部信息（JSON）' },
     problems: {
+      tunnel: '这个连接没有解密，没有可以复制的请求',
       gone: '这条请求已经不在记录里', scheme: '只有 http 和 https 请求能这样复制', empty: '没有正文',
       truncated: '请求正文没有完整保留，请在插件设置里调高上限', dropped: '正文为节省内存已丢弃',
       binary: '正文是二进制数据。要复制成命令，请先勾选“显示登录凭据”',
@@ -41,23 +47,26 @@ const TEXT = {
     title: '網路抓包', pause: '暫停', resume: '繼續', clear: '清空', exportHar: '匯出 HAR…',
     search: '依網址、方法或狀態碼篩選', showStatic: '顯示指令碼、樣式和圖片', empty: '還沒有請求',
     noMatch: '沒有符合篩選條件的請求', time: '時間', method: '方法', status: '狀態', source: '來源', host: '主機',
-    path: '路徑', kind: '類型', size: '大小', duration: '耗時', net: 'Electron', node: 'Node.js', page: '頁面',
+    path: '路徑', kind: '類型', size: '下載', duration: '耗時', net: 'Electron', node: 'Node.js', page: '頁面', cli: 'Claude Code', sent: '上傳',
     pending: '進行中', failed: '失敗', close: '關閉', general: '概覽', requestHeaders: '請求標頭',
     requestBody: '請求內文', responseHeaders: '回應標頭', responseBody: '回應內文', messages: '訊息',
     error: '錯誤', redirect: '重新導向', binary: (n) => `二進位資料，${n}`, truncated: '只保留了開頭部分',
-    dropped: '為節省記憶體已捨棄', sent: '傳送', received: '接收', gone: '這筆請求已經不在記錄裡',
+    dropped: '為節省記憶體已捨棄', frameSent: '傳送', frameReceived: '接收', gone: '這筆請求已經不在記錄裡',
+    tunnel: '沒有解密：通常由 Claude Code 執行的程式發出，例如 git 或 curl，只知道網域和大小。',
+    hosts: '目的地', requests: '請求數', allHosts: (n) => `共 ${n} 個網域，點擊後只看它的請求。`,
     passedOn: 'Electron 把內文直接轉給了頁面，內容請看來源為「頁面」的同一筆請求。',
     showSecrets: '顯示登入憑證', copy: '複製…', copied: '已複製', parameters: '網址參數', addedNote: '由 Electron 加入',
     formats: { curl: '複製為 cURL', fetch: '複製為 JavaScript fetch', python: '複製為 Python requests', url: '複製網址', requestBody: '複製請求內文', responseBody: '複製回應內文', json: '複製全部資訊（JSON）' },
     problems: {
+      tunnel: '這個連線沒有解密，沒有可以複製的請求',
       gone: '這筆請求已經不在記錄裡', scheme: '只有 http 和 https 請求能這樣複製', empty: '沒有內文',
       truncated: '請求內文沒有完整保留，請在外掛設定裡調高上限', dropped: '內文為節省記憶體已捨棄',
       binary: '內文是二進位資料。要複製成命令，請先勾選「顯示登入憑證」',
     },
   },
 };
-const COLUMNS = ['time', 'method', 'status', 'source', 'host', 'path', 'kind', 'size', 'duration'];
-const SOURCES = ['net', 'node', 'page'];
+const COLUMNS = ['time', 'method', 'status', 'source', 'host', 'path', 'kind', 'sent', 'size', 'duration'];
+const SOURCES = ['net', 'node', 'page', 'cli'];
 const MAX_ROWS = 2000; // as in store.cjs
 const STATIC_TYPE = /^(?:script|stylesheet|image|font|media)$/;
 const STATIC_MIME = /^(?:text\/css|image\/|font\/|(?:text|application)\/(?:x-)?javascript)/;
@@ -71,6 +80,7 @@ const sources = new Set(SOURCES);
 let t = TEXT.en;
 let selected = null;
 let paused = false;
+let hostsShown = false; // the list of hosts, while no request is selected
 
 const el = (tag, props, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -86,6 +96,12 @@ function statusOf({ state, status }) {
   if (state === 'failed') return [status || t.failed, 'bad'];
   if (!status) return [state === 'pending' ? '…' : '', ''];
   return [status, status >= 400 ? 'bad' : status >= 300 ? 'warn' : 'ok'];
+}
+
+function hostOf({ url }) {
+  if (!URL.canParse(url)) return '';
+  const { protocol, host } = new URL(url);
+  return /^(?:https?|wss?):$/.test(protocol) ? host : `${protocol}//${host}`;
 }
 
 function matches(entry) {
@@ -116,8 +132,8 @@ function update(entry) {
   const [status, color] = statusOf(entry);
   const values = {
     time: clock(entry.start), method: entry.method, status, source: t[entry.source],
-    host: /^(?:https?|wss?):$/.test(url.protocol) ? url.host : `${url.protocol || ''}//${url.host}`,
-    path: url.pathname + url.search, kind: kindOf(entry), size: entry.size ? bytes(entry.size) : '',
+    host: hostOf(entry),
+    path: url.pathname + url.search, kind: kindOf(entry), sent: entry.sent ? bytes(entry.sent) : '', size: entry.size ? bytes(entry.size) : '',
     duration: entry.end ? duration(entry.end - entry.start) : '',
   };
   for (const name of COLUMNS) cells[name].textContent = values[name];
@@ -152,15 +168,16 @@ function pretty(text) {
 const readable = (text, type) => (/urlencoded/i.test(type)
   ? [...new URLSearchParams(text)].map(([name, value]) => `${name} = ${value}`).join('\n') : pretty(text));
 
-function bodySection(title, data, type, passedOn) {
+function bodySection(title, data, { headers = [], passedOn, type }) {
   if (!data.size) return [];
   const nodes = [el('h2', {}, `${title} · ${bytes(data.size)}`)];
-  if (passedOn) nodes.push(el('p', { className: 'note' }, t.passedOn));
+  if (type === 'tunnel') nodes.push(el('p', { className: 'note' }, t.tunnel));
+  else if (passedOn) nodes.push(el('p', { className: 'note' }, t.passedOn));
   else if (data.dropped) nodes.push(el('p', { className: 'note' }, t.dropped));
   else if (data.text === null) nodes.push(el('p', { className: 'note' }, t.binary(bytes(data.size))));
   else {
     if (data.truncated) nodes.push(el('p', { className: 'note' }, t.truncated));
-    nodes.push(el('pre', {}, readable(data.text, type)));
+    nodes.push(el('pre', {}, readable(data.text, typeOf(headers))));
   }
   return nodes;
 }
@@ -178,8 +195,51 @@ const typeOf = (headers) => headers.find(([name]) => name.toLowerCase() === 'con
 
 let shownDetail = 0; // counts requests for details, to drop late answers
 
+/** Every host that was contacted, by any request and not only the shown ones. */
+function drawHosts() {
+  const hosts = new Map();
+  for (const { entry } of rows.values()) {
+    const host = hostOf(entry);
+    const sum = hosts.get(host) || { count: 0, sent: 0, size: 0, sources: new Set() };
+    hosts.set(host, sum);
+    sum.count++;
+    sum.sent += entry.sent;
+    sum.size += entry.size;
+    sum.sources.add(t[entry.source]);
+  }
+  const lines = [...hosts].sort(([, a], [, b]) => b.sent - a.sent || b.count - a.count).map(([host, sum]) => {
+    const row = el('tr', {}, ...[host, [...sum.sources].join(', '), sum.count, bytes(sum.sent), bytes(sum.size)]
+      .map((value) => el('td', {}, String(value))));
+    row.addEventListener('click', () => {
+      $('#search').value = host;
+      filter();
+    });
+    return row;
+  });
+  const { scrollTop } = detail;
+  detail.replaceChildren(
+    el('div', { className: 'top' }, el('h1', {}, t.hosts), el('button', { onclick: () => showHosts(false) }, t.close)),
+    el('p', { className: 'note' }, t.allHosts(hosts.size)),
+    el('table', { className: 'hosts' },
+      el('thead', {}, el('tr', {}, ...[t.host, t.source, t.requests, t.sent, t.size].map((name) => el('th', {}, name)))),
+      el('tbody', {}, ...lines)));
+  detail.scrollTop = scrollTop;
+}
+
+function showHosts(shown) {
+  hostsShown = shown;
+  $('#hosts').setAttribute('aria-pressed', String(shown));
+  select(null);
+}
+
 async function showDetail() {
   const request = ++shownDetail;
+  if (selected === null && hostsShown) {
+    document.body.classList.add('compact');
+    detail.hidden = false;
+    drawHosts();
+    return;
+  }
   const d = selected && await inspector.call('detail', selected);
   if (request !== shownDetail) return;
   document.body.classList.toggle('compact', selected !== null);
@@ -205,12 +265,12 @@ async function showDetail() {
     ]),
     ...pairSection(t.parameters, URL.canParse(d.url) ? [...new URL(d.url).searchParams] : []),
     ...pairSection(t.requestHeaders, d.requestHeaders, d.addedHeaders),
-    ...bodySection(t.requestBody, d.requestBody, typeOf(d.requestHeaders)),
+    ...bodySection(t.requestBody, d.requestBody, { headers: d.requestHeaders, type: d.type }),
     ...pairSection(t.responseHeaders, d.responseHeaders),
     ...(d.frames
       ? [el('h2', {}, t.messages), ...d.frames.map((f) => el('pre', { className: f.sent ? 'sent' : '' },
-        `${f.sent ? '↑ ' + t.sent : '↓ ' + t.received} · ${clock(f.time)} · ${bytes(f.size)}\n${f.text === null ? t.binary(bytes(f.size)) : pretty(f.text)}`))]
-      : bodySection(t.responseBody, d.responseBody, typeOf(d.responseHeaders), d.passedOn)));
+        `${f.sent ? '↑ ' + t.frameSent : '↓ ' + t.frameReceived} · ${clock(f.time)} · ${bytes(f.size)}\n${f.text === null ? t.binary(bytes(f.size)) : pretty(f.text)}`))]
+      : bodySection(t.responseBody, d.responseBody, { headers: d.responseHeaders, passedOn: d.passedOn, type: d.type })));
   detail.scrollTop = scrollTop;
 }
 
@@ -272,6 +332,7 @@ list.addEventListener('keydown', (event) => {
   if (row) select(Number(row.dataset.id));
 });
 $('#search').addEventListener('input', filter);
+$('#hosts').addEventListener('click', () => showHosts(!hostsShown || selected !== null));
 $('#static').addEventListener('change', filter);
 $('#pause').addEventListener('click', async () => {
   paused = !paused;
@@ -307,7 +368,7 @@ inspector.onChanges(async (entries) => {
   entries.forEach(update);
   updateCount();
   if (atEnd && selected === null) list.scrollTop = list.scrollHeight;
-  if (entries.some(({ id }) => id === selected)) showDetail();
+  if (selected === null ? hostsShown : entries.some(({ id }) => id === selected)) showDetail();
 });
 
 inspector.call('init').then((state) => {
@@ -318,6 +379,7 @@ inspector.call('init').then((state) => {
   drawPause();
   $('#clear').textContent = t.clear;
   $('#export').textContent = t.exportHar;
+  $('#hosts').textContent = t.hosts;
   $('#search').placeholder = t.search;
   $('#static + span').textContent = t.showStatic;
   $('#secrets + span').textContent = t.showSecrets;

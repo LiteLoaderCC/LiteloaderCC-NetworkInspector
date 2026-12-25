@@ -3,7 +3,7 @@
   'use strict';
 
   const PLUGIN_ID = 'network-inspector';
-  const SOURCES = ['net', 'node', 'page'];
+  const SOURCES = ['net', 'node', 'page', 'cli'];
   const TEXT = {
     en: {
       window: ['Recorded requests', 'In a window of its own. Right-click a request to copy it as cURL and more'], open: 'Open',
@@ -12,6 +12,7 @@
       net: ['Main process: Electron', 'net.fetch, net.request, session.fetch and net.WebSocket'],
       node: ['Main process: Node.js', 'fetch, http, https and WebSocket'],
       page: ['Claude’s own pages', 'Without sites in the built-in browser'],
+      cli: ['Claude Code', 'Everything it sends, including conversations and code, through a local proxy. For sessions started from now on'],
       maxBody: ['Size kept per body', 'Longer ones are cut off and cannot be copied as a command'],
       logs: 'Log files',
       log: ['Save to files', 'Credentials are always hidden in them, conversations are not'],
@@ -28,6 +29,7 @@
       net: ['主进程：Electron', 'net.fetch、net.request、session.fetch 和 net.WebSocket'],
       node: ['主进程：Node.js', 'fetch、http、https 和 WebSocket'],
       page: ['Claude 自己的页面', '不含内置浏览器里打开的网站'],
+      cli: ['Claude Code', '通过本地代理记录它发出的全部内容，包括对话和代码。对之后启动的会话生效'],
       maxBody: ['每个正文最多保留', '超出的部分会截断，截断后不能复制成命令'],
       logs: '日志文件',
       log: ['保存到文件', '文件里始终隐藏登录凭据，但不隐藏对话内容'],
@@ -44,6 +46,7 @@
       net: ['主程序：Electron', 'net.fetch、net.request、session.fetch 和 net.WebSocket'],
       node: ['主程序：Node.js', 'fetch、http、https 和 WebSocket'],
       page: ['Claude 自己的頁面', '不含內建瀏覽器裡開啟的網站'],
+      cli: ['Claude Code', '透過本機代理記錄它送出的全部內容，包括對話和程式碼。對之後啟動的工作階段生效'],
       maxBody: ['每個內文最多保留', '超出的部分會截斷，截斷後不能複製成命令'],
       logs: '記錄檔',
       log: ['儲存到檔案', '檔案裡始終隱藏登入憑證，但不隱藏對話內容'],

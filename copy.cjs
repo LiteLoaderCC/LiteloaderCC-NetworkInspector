@@ -10,6 +10,7 @@ const problem = (code) => Object.assign(new Error(code), { code });
 
 /** The parts of a request; a body that is not text comes as bytes. */
 function requestParts(entry, d, hide) {
+  if (d.method === 'CONNECT') throw problem('tunnel');
   if (!/^https?:/.test(d.url)) throw problem('scheme');
   const { size, dropped, truncated, text } = d.requestBody;
   if (dropped || truncated) throw problem('truncated');

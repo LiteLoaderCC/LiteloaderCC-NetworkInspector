@@ -20,6 +20,17 @@ const objectPairs = (headers) =>
   Object.entries(headers || {}).map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : String(value)]);
 
 function capture(electron, store, log) {
+  let ignoring = false;
+  /** Make a request that is not one of Claude's. */
+  function unrecorded(fn) {
+    ignoring = true;
+    try {
+      return fn();
+    } finally {
+      ignoring = false;
+    }
+  }
+
   let reported = 0;
   const safely = (fn) => (...args) => {
     try {
@@ -181,6 +192,7 @@ function capture(electron, store, log) {
 
     // http and https
     subscribe('http.client.request.created', ({ request }) => {
+      if (ignoring) return;
       const headers = () => objectPairs(request.getHeaders());
       const entry = store.add('node', {
         method: request.method, url: `${request.protocol}//${request.getHeader('host') || request.host}${request.path}`,
@@ -392,6 +404,7 @@ function capture(electron, store, log) {
 
   for (const hook of [hookNet, hookNode, hookPages]) safely(hook)(electron);
   return {
+    unrecorded,
     updatePages: () => electron.webContents.getAllWebContents().forEach(updatePage),
   };
 }

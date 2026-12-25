@@ -1,8 +1,8 @@
 {
   "id": "network-inspector",
   "name": "Network inspector",
-  "version": "1.1.0",
-  "description": "Record the requests Claude makes from its main process and its own pages, show them in a window, copy them as cURL and log them to files",
+  "version": "1.2.0",
+  "description": "Record the requests Claude makes from its main process, its own pages and Claude Code, show them in a window, copy them as cURL and log them to files",
   "main": "main.cjs",
   "renderer": "renderer.js"
 }

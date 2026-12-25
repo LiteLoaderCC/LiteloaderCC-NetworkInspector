@@ -226,7 +226,7 @@ class Store {
       id: entry.id, source: entry.source, method: entry.method, url: hide ? maskUrl(entry.url) : entry.url,
       type: entry.type, mime: headerOf(entry.responseHeaders, 'content-type').split(';')[0].trim().toLowerCase(),
       start: entry.start, end: entry.end, state: entry.state, status: entry.status,
-      size: entry.responseBody.size,
+      sent: entry.requestBody.size, size: entry.responseBody.size,
     };
   }
 

@@ -4,17 +4,18 @@ const path = require('path');
 const electron = require('electron');
 const { Store } = require('./store.cjs');
 const { capture } = require('./capture.cjs');
+const { captureClaudeCode } = require('./cli-spawn.cjs');
 const { copyText, formats } = require('./copy.cjs');
 const { LogFile } = require('./log-file.cjs');
 
 const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } = electron;
 const CHANNEL = 'network-inspector';
 const UPDATE_DELAY = 150;
-const SOURCES = ['net', 'node', 'page'];
-const BODY_LIMITS = { '512k': 512 * 1024, '4m': 4 * 1024 * 1024, '16m': 16 * 1024 * 1024 };
+const SOURCES = ['net', 'node', 'page', 'cli'];
+const BODY_LIMITS = { '4m': 4 * 1024 * 1024, '512k': 512 * 1024, '16m': 16 * 1024 * 1024 };
 // The allowed values of each setting, the default one first.
 const SETTINGS = {
-  net: [true, false], node: [true, false], page: [true, false], openAtStart: [false, true],
+  net: [true, false], node: [true, false], page: [true, false], cli: [false, true], openAtStart: [false, true],
   hide: [true, false], maxBody: Object.keys(BODY_LIMITS), log: ['off', 'summary', 'full'], logDays: ['7', '1', '30', '90'],
 };
 
@@ -33,7 +34,9 @@ module.exports = function (ctx) {
   }
   applySettings(ctx.getSettings());
   // Plugins load before Claude itself, so this also sees its first requests.
-  const { updatePages } = capture(electron, store, ctx.log);
+  const { updatePages, unrecorded } = capture(electron, store, ctx.log);
+  const claudeCode = captureClaudeCode(electron, { store, unrecorded, log: ctx.log });
+  claudeCode.update();
 
   let win = null;
   let timer = null;
@@ -92,7 +95,10 @@ module.exports = function (ctx) {
     if (!Object.hasOwn(SETTINGS, name) || !SETTINGS[name].includes(value)) throw new Error(`invalid setting: ${name}`);
     const { hide } = settings;
     applySettings(ctx.setSettings({ [name]: value }));
-    if (SOURCES.includes(name)) updatePages();
+    if (SOURCES.includes(name)) {
+      updatePages();
+      claudeCode.update();
+    }
     if (settings.hide !== hide) win?.webContents.send(CHANNEL, null); // to load everything again
   }
 
@@ -152,6 +158,9 @@ module.exports = function (ctx) {
     const error = await shell.openPath(logFile.dir);
     if (error) throw new Error(error);
   });
-  app.on('will-quit', () => logFile.close(store.entries.values()));
+  app.on('will-quit', () => {
+    logFile.close(store.entries.values());
+    claudeCode.close();
+  });
   ctx.onReady(() => { if (settings.openAtStart) open(); });
 };
