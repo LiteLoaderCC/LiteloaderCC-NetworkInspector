@@ -1,0 +1,8 @@
+{
+  "id": "network-inspector",
+  "name": "Network inspector",
+  "version": "1.0.0",
+  "description": "Record the requests Claude makes from its main process and its own pages, and show them in a window",
+  "main": "main.cjs",
+  "renderer": "renderer.js"
+}

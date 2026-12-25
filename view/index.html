@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Network inspector</title>
+  <link rel="stylesheet" href="view.css">
+</head>
+<body>
+  <header>
+    <button id="pause"></button>
+    <button id="clear"></button>
+    <input id="search" type="search" spellcheck="false">
+    <span id="sources" class="chips"></span>
+    <label><input id="static" type="checkbox"> <span></span></label>
+    <span id="count"></span>
+    <button id="export"></button>
+  </header>
+  <main>
+    <div id="list" tabindex="0">
+      <table>
+        <thead><tr></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="empty"></p>
+    </div>
+    <aside id="detail" hidden></aside>
+  </main>
+  <script src="view.js"></script>
+</body>
+</html>
