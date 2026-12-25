@@ -1,13 +1,14 @@
 'use strict';
-// The recorded requests. They only live in memory and never leave it with
-// credentials: everything shown or exported goes through describe().
+// The recorded requests, in memory. Everything that is shown, copied, exported or
+// logged goes through summary() and describe(), which hide credentials on request.
 const { isUtf8 } = require('buffer');
 const zlib = require('zlib');
 
 const MAX_ENTRIES = 2000;
-const MAX_BODY = 512 * 1024; // kept per body
-const MAX_TOTAL = 64 * 1024 * 1024; // kept for all bodies together
-const MAX_DECODED = 4 * 1024 * 1024;
+const DEFAULT_BODY = 512 * 1024; // kept per body
+const MAX_TOTAL = 128 * 1024 * 1024; // kept for all bodies together
+const MAX_DECODED = 32 * 1024 * 1024;
+const MAX_FRAME = 64 * 1024; // kept per WebSocket message
 const MAX_FRAMES = 500; // per WebSocket
 
 // ------------------------------------------------------------ credentials
@@ -72,19 +73,28 @@ function decompress(data, encoding) {
 const headerOf = (headers, name) =>
   String(headers.find(([key]) => key.toLowerCase() === name)?.[1] ?? '');
 
-function describeBody(body, headers) {
+/** The kept part of a body without its compression; throws when that is damaged. */
+function bodyData(body, headers) {
+  const data = Buffer.concat(body.chunks);
+  return body.decoded ? data : decompress(data, headerOf(headers, 'content-encoding').trim().toLowerCase());
+}
+
+function describeBody(body, headers, hide) {
   const type = headerOf(headers, 'content-type');
   const result = { size: body.size, truncated: body.size > body.kept, dropped: body.dropped, text: null };
   if (!body.kept) return result;
-  let data = Buffer.concat(body.chunks);
+  let data;
   try {
-    if (!body.decoded) data = decompress(data, headerOf(headers, 'content-encoding').trim().toLowerCase());
+    data = bodyData(body, headers);
   } catch {
     return result; // shown as binary
   }
   const textual = /^text\/|json|xml|javascript|urlencoded|event-stream|graphql/i.test(type);
   const binary = /^(?:image|audio|video|font)\/|octet-stream|protobuf|grpc|zip/i.test(type);
-  if (textual || (!binary && isUtf8(data) && !data.includes(0))) result.text = maskText(data.toString('utf8'), type);
+  if (textual || (!binary && isUtf8(data) && !data.includes(0))) {
+    const text = data.toString('utf8');
+    result.text = hide ? maskText(text, type) : text;
+  }
   return result;
 }
 
@@ -97,8 +107,11 @@ class Store {
     this.nextId = 1;
     this.total = 0;
     this.paused = false;
+    this.hide = true; // credentials, in what summary() and describe() return
+    this.maxBody = DEFAULT_BODY;
     this.changed = new Set(); // ids since the last takeChanges()
     this.onChange = () => {};
+    this.onFinish = () => {}; // (entry)
   }
 
   /** Start recording a request; null when this source is not recorded. */
@@ -107,7 +120,7 @@ class Store {
     const entry = {
       id: this.nextId++, source, method: String(method).toUpperCase(), url: String(url), type,
       start: Date.now(), end: 0, passedOn: false, state: 'pending', status: 0, statusText: '', error: '', redirects: [],
-      requestHeaders, responseHeaders: [], requestBody: newBody(), responseBody: newBody(), frames: null,
+      requestHeaders, addedHeaders: [], responseHeaders: [], requestBody: newBody(), responseBody: newBody(), frames: null,
     };
     this.entries.set(entry.id, entry);
     if (this.entries.size > MAX_ENTRIES) this.remove(this.entries.values().next().value);
@@ -138,7 +151,7 @@ class Store {
     const data = typeof chunk === 'string' ? Buffer.from(chunk, encoding)
       : Buffer.from(chunk.buffer || chunk, chunk.byteOffset, chunk.byteLength);
     body.size += data.length;
-    const part = body.dropped ? data.subarray(0, 0) : data.subarray(0, MAX_BODY - body.kept);
+    const part = body.dropped ? data.subarray(0, 0) : data.subarray(0, Math.max(0, this.maxBody - body.kept));
     if (part.length) {
       body.chunks.push(Buffer.from(part)); // a copy, so that a large buffer can be freed
       body.kept += part.length;
@@ -178,6 +191,7 @@ class Store {
     entry.error = error ? String(error.message || error) : '';
     entry.end = Date.now();
     this.touch(entry);
+    this.onFinish(entry);
   }
 
   /** Bytes of a body that went to a page without passing through JavaScript. */
@@ -201,31 +215,33 @@ class Store {
     const text = typeof data === 'string' ? data : null;
     const size = text !== null ? Buffer.byteLength(text) : data?.byteLength ?? data?.size ?? 0;
     entry.responseBody.size += size;
-    entry.frames.push({ sent, time: Date.now(), size, text: text?.slice(0, MAX_BODY / 8) ?? null });
+    entry.frames.push({ sent, time: Date.now(), size, text: text?.slice(0, MAX_FRAME) ?? null });
     if (entry.frames.length > MAX_FRAMES) entry.frames.shift();
     this.touch(entry);
   }
 
   /** What the list shows. */
-  summary(entry) {
+  summary(entry, hide = this.hide) {
     return {
-      id: entry.id, source: entry.source, method: entry.method, url: maskUrl(entry.url), type: entry.type,
-      mime: headerOf(entry.responseHeaders, 'content-type').split(';')[0].trim().toLowerCase(),
+      id: entry.id, source: entry.source, method: entry.method, url: hide ? maskUrl(entry.url) : entry.url,
+      type: entry.type, mime: headerOf(entry.responseHeaders, 'content-type').split(';')[0].trim().toLowerCase(),
       start: entry.start, end: entry.end, state: entry.state, status: entry.status,
       size: entry.responseBody.size,
     };
   }
 
-  describe(entry) {
+  describe(entry, hide = this.hide) {
+    const headers = hide ? maskHeaders : (list) => list;
+    const text = (value) => (hide && value !== null ? maskText(value, '') : value);
     return {
-      ...this.summary(entry),
+      ...this.summary(entry, hide),
       statusText: entry.statusText, error: entry.error, passedOn: entry.passedOn,
-      redirects: entry.redirects.map(({ status, url }) => ({ status, url: maskUrl(url) })),
-      requestHeaders: maskHeaders(entry.requestHeaders),
-      responseHeaders: maskHeaders(entry.responseHeaders),
-      requestBody: describeBody(entry.requestBody, entry.requestHeaders),
-      responseBody: describeBody(entry.responseBody, entry.responseHeaders),
-      frames: entry.frames?.map((f) => ({ ...f, text: f.text === null ? null : maskText(f.text, '') })) || null,
+      redirects: entry.redirects.map(({ status, url }) => ({ status, url: hide ? maskUrl(url) : url })),
+      requestHeaders: headers(entry.requestHeaders), addedHeaders: entry.addedHeaders,
+      responseHeaders: headers(entry.responseHeaders),
+      requestBody: describeBody(entry.requestBody, entry.requestHeaders, hide),
+      responseBody: describeBody(entry.responseBody, entry.responseHeaders, hide),
+      frames: entry.frames?.map((f) => ({ ...f, text: text(f.text) })) || null,
     };
   }
 
@@ -272,4 +288,4 @@ class Store {
   }
 }
 
-module.exports = { Store, MAX_BODY };
+module.exports = { Store, DEFAULT_BODY, bodyData, headerOf };

@@ -11,6 +11,13 @@ const TEXT = {
     error: 'Error', redirect: 'Redirect', binary: (n) => `Binary data, ${n}`, truncated: 'Only the beginning was kept',
     dropped: 'No longer kept, to save memory', sent: 'sent', received: 'received', gone: 'This request is no longer kept',
     passedOn: 'Electron passed this straight on to a page. The same request with the source “Page” has its content.',
+    showSecrets: 'Credentials', copy: 'Copy…', copied: 'Copied', parameters: 'Address parameters', addedNote: 'added by Electron',
+    formats: { curl: 'Copy as cURL', fetch: 'Copy as JavaScript fetch', python: 'Copy as Python requests', url: 'Copy address', requestBody: 'Copy request body', responseBody: 'Copy response body', json: 'Copy everything as JSON' },
+    problems: {
+      gone: 'This request is no longer kept', scheme: 'Only http and https requests can be copied like this', empty: 'There is no body',
+      truncated: 'The request body was not kept completely. Raise the limit in the settings of the plugin.', dropped: 'The body was dropped to save memory',
+      binary: 'The body is binary data. To copy it as part of a command, show credentials first.',
+    },
   },
   'zh-CN': {
     title: '网络抓包', pause: '暂停', resume: '继续', clear: '清空', exportHar: '导出 HAR…',
@@ -22,6 +29,13 @@ const TEXT = {
     error: '错误', redirect: '重定向', binary: (n) => `二进制数据，${n}`, truncated: '只保留了开头部分',
     dropped: '为节省内存已丢弃', sent: '发送', received: '接收', gone: '这条请求已经不在记录里',
     passedOn: 'Electron 把正文直接转给了页面，内容请看来源为“页面”的同一条请求。',
+    showSecrets: '显示登录凭据', copy: '复制…', copied: '已复制', parameters: '网址参数', addedNote: '由 Electron 添加',
+    formats: { curl: '复制为 cURL', fetch: '复制为 JavaScript fetch', python: '复制为 Python requests', url: '复制网址', requestBody: '复制请求正文', responseBody: '复制响应正文', json: '复制全部信息（JSON）' },
+    problems: {
+      gone: '这条请求已经不在记录里', scheme: '只有 http 和 https 请求能这样复制', empty: '没有正文',
+      truncated: '请求正文没有完整保留，请在插件设置里调高上限', dropped: '正文为节省内存已丢弃',
+      binary: '正文是二进制数据。要复制成命令，请先勾选“显示登录凭据”',
+    },
   },
   'zh-TW': {
     title: '網路抓包', pause: '暫停', resume: '繼續', clear: '清空', exportHar: '匯出 HAR…',
@@ -33,6 +47,13 @@ const TEXT = {
     error: '錯誤', redirect: '重新導向', binary: (n) => `二進位資料，${n}`, truncated: '只保留了開頭部分',
     dropped: '為節省記憶體已捨棄', sent: '傳送', received: '接收', gone: '這筆請求已經不在記錄裡',
     passedOn: 'Electron 把內文直接轉給了頁面，內容請看來源為「頁面」的同一筆請求。',
+    showSecrets: '顯示登入憑證', copy: '複製…', copied: '已複製', parameters: '網址參數', addedNote: '由 Electron 加入',
+    formats: { curl: '複製為 cURL', fetch: '複製為 JavaScript fetch', python: '複製為 Python requests', url: '複製網址', requestBody: '複製請求內文', responseBody: '複製回應內文', json: '複製全部資訊（JSON）' },
+    problems: {
+      gone: '這筆請求已經不在記錄裡', scheme: '只有 http 和 https 請求能這樣複製', empty: '沒有內文',
+      truncated: '請求內文沒有完整保留，請在外掛設定裡調高上限', dropped: '內文為節省記憶體已捨棄',
+      binary: '內文是二進位資料。要複製成命令，請先勾選「顯示登入憑證」',
+    },
   },
 };
 const COLUMNS = ['time', 'method', 'status', 'source', 'host', 'path', 'kind', 'size', 'duration'];
@@ -127,7 +148,11 @@ function pretty(text) {
   }
 }
 
-function bodySection(title, data, passedOn) {
+/** The fields of a form as lines, any other text as it is or as formatted JSON. */
+const readable = (text, type) => (/urlencoded/i.test(type)
+  ? [...new URLSearchParams(text)].map(([name, value]) => `${name} = ${value}`).join('\n') : pretty(text));
+
+function bodySection(title, data, type, passedOn) {
   if (!data.size) return [];
   const nodes = [el('h2', {}, `${title} · ${bytes(data.size)}`)];
   if (passedOn) nodes.push(el('p', { className: 'note' }, t.passedOn));
@@ -135,13 +160,21 @@ function bodySection(title, data, passedOn) {
   else if (data.text === null) nodes.push(el('p', { className: 'note' }, t.binary(bytes(data.size))));
   else {
     if (data.truncated) nodes.push(el('p', { className: 'note' }, t.truncated));
-    nodes.push(el('pre', {}, pretty(data.text)));
+    nodes.push(el('pre', {}, readable(data.text, type)));
   }
   return nodes;
 }
 
-const pairList = (pairs) => el('dl', {}, ...pairs.flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)]));
-const pairSection = (title, pairs) => (pairs.length ? [el('h2', {}, title), pairList(pairs)] : []);
+const pairList = (pairs, added = []) => el('dl', {}, ...pairs.flatMap(([name, value]) => {
+  const text = el('dd', {}, value);
+  if (added.includes(name)) {
+    text.className = 'added';
+    text.dataset.note = t.addedNote;
+  }
+  return [el('dt', {}, name), text];
+}));
+const pairSection = (title, pairs, added) => (pairs.length ? [el('h2', {}, title), pairList(pairs, added)] : []);
+const typeOf = (headers) => headers.find(([name]) => name.toLowerCase() === 'content-type')?.[1] ?? '';
 
 let shownDetail = 0; // counts requests for details, to drop late answers
 
@@ -160,6 +193,7 @@ async function showDetail() {
   const { scrollTop } = detail;
   detail.replaceChildren(
     el('div', { className: 'top' }, el('h1', {}, `${d.method} ${d.url}`),
+      el('button', { onclick: () => copyMenu(d.id) }, t.copy),
       el('button', { onclick: () => select(null) }, t.close)),
     pairList([
       [t.status, status],
@@ -169,14 +203,32 @@ async function showDetail() {
       ...(d.error ? [[t.error, d.error]] : []),
       ...d.redirects.map((r) => [t.redirect, `${r.status} → ${r.url}`]),
     ]),
-    ...pairSection(t.requestHeaders, d.requestHeaders),
-    ...bodySection(t.requestBody, d.requestBody),
+    ...pairSection(t.parameters, URL.canParse(d.url) ? [...new URL(d.url).searchParams] : []),
+    ...pairSection(t.requestHeaders, d.requestHeaders, d.addedHeaders),
+    ...bodySection(t.requestBody, d.requestBody, typeOf(d.requestHeaders)),
     ...pairSection(t.responseHeaders, d.responseHeaders),
     ...(d.frames
       ? [el('h2', {}, t.messages), ...d.frames.map((f) => el('pre', { className: f.sent ? 'sent' : '' },
         `${f.sent ? '↑ ' + t.sent : '↓ ' + t.received} · ${clock(f.time)} · ${bytes(f.size)}\n${f.text === null ? t.binary(bytes(f.size)) : pretty(f.text)}`))]
-      : bodySection(t.responseBody, d.responseBody, d.passedOn)));
+      : bodySection(t.responseBody, d.responseBody, typeOf(d.responseHeaders), d.passedOn)));
   detail.scrollTop = scrollTop;
+}
+
+// ------------------------------------------------------------------- copy
+
+let toastTimer = 0;
+
+function toast(text, problem) {
+  clearTimeout(toastTimer);
+  $('#toast').textContent = text;
+  $('#toast').classList.toggle('problem', problem);
+  $('#toast').hidden = false;
+  toastTimer = setTimeout(() => { $('#toast').hidden = true; }, problem ? 5000 : 1500);
+}
+
+async function copyMenu(id) {
+  const result = await inspector.call('copyMenu', { id, labels: t.formats });
+  if (result) toast(result.problem ? t.problems[result.problem] : t.copied, Boolean(result.problem));
 }
 
 function select(id) {
@@ -202,6 +254,13 @@ body.addEventListener('click', ({ target }) => {
   const row = target.closest('tr');
   if (row) select(Number(row.dataset.id));
 });
+body.addEventListener('contextmenu', (event) => {
+  const row = event.target.closest('tr');
+  if (!row) return;
+  event.preventDefault();
+  select(Number(row.dataset.id));
+  copyMenu(Number(row.dataset.id));
+});
 list.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') select(null);
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -219,16 +278,31 @@ $('#pause').addEventListener('click', async () => {
   await inspector.call('pause', paused);
   drawPause();
 });
-$('#clear').addEventListener('click', async () => {
-  await inspector.call('clear');
+$('#secrets').addEventListener('change', ({ target }) => inspector.call('hide', !target.checked));
+
+function empty() {
   rows.clear();
   body.replaceChildren();
+}
+
+$('#clear').addEventListener('click', async () => {
+  await inspector.call('clear');
+  empty();
   select(null);
   updateCount();
 });
 $('#export').addEventListener('click', () => inspector.call('exportHar').catch((e) => alert(e.message)));
 
-inspector.onChanges((entries) => {
+inspector.onChanges(async (entries) => {
+  if (!entries) { // credentials are shown or hidden from now on
+    const state = await inspector.call('init');
+    $('#secrets').checked = !state.hide;
+    empty();
+    state.entries.forEach(update);
+    updateCount();
+    select(selected);
+    return;
+  }
   const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 40;
   entries.forEach(update);
   updateCount();
@@ -245,7 +319,9 @@ inspector.call('init').then((state) => {
   $('#clear').textContent = t.clear;
   $('#export').textContent = t.exportHar;
   $('#search').placeholder = t.search;
-  $('label span').textContent = t.showStatic;
+  $('#static + span').textContent = t.showStatic;
+  $('#secrets + span').textContent = t.showSecrets;
+  $('#secrets').checked = !state.hide;
   $('thead tr').append(...COLUMNS.map((name) => el('th', { className: name }, t[name])));
   $('#sources').append(...SOURCES.map((source) => {
     const chip = el('button', {}, t[source]);

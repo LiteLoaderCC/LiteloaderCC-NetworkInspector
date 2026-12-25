@@ -57,4 +57,7 @@ td.time, td.source, td.kind, td.size, td.duration { color: var(--muted); }
 #detail pre { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #detail pre + pre { margin-top: 6px; }
 #detail pre.sent { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+#detail dd.added::after { content: attr(data-note); margin-inline-start: 8px; color: var(--muted); font-family: system-ui, sans-serif; font-size: 11px; }
+#toast { position: fixed; inset-inline: 0; bottom: 20px; width: fit-content; max-width: 80%; margin: 0 auto; padding: 8px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+#toast.problem { border-color: var(--bad); }
 #detail .note { margin: 6px 0; color: var(--muted); }

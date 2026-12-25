@@ -3,7 +3,7 @@
 // It only observes: nothing is changed, delayed or blocked, and an error in here
 // must never reach the request.
 const diagnostics = require('diagnostics_channel');
-const { MAX_BODY } = require('./store.cjs');
+const { DEFAULT_BODY } = require('./store.cjs');
 
 // Pages whose own requests are recorded. Sites in the built-in browser are not
 // Claude's, and Claude attaches its own debugger to them.
@@ -76,17 +76,43 @@ function capture(electron, store, log) {
   // ------------------------------------------- Electron's net (Chromium)
 
   // net.fetch and session.fetch call net.request as well.
-  function hookNet({ net }) {
+  function hookNet({ net, session }) {
     const { request, WebSocket } = net;
+
+    /** The headers Chromium adds itself, which matter for repeating the request. */
+    async function addedHeaders(sent, url) {
+      const from = sent.session || (sent.partition ? session.fromPartition(sent.partition) : session.defaultSession);
+      const added = [['User-Agent', from.getUserAgent()]];
+      if (sent.credentials ? sent.credentials === 'include' : sent.useSessionCookies) {
+        const cookies = await from.cookies.get({ url });
+        if (cookies.length) added.push(['Cookie', cookies.map(({ name, value }) => `${name}=${value}`).join('; ')]);
+      }
+      return added;
+    }
+
     const watchRequest = safely((req, options) => {
       const sent = req._urlLoaderOptions || {};
-      const headers = () => Object.entries(sent.headers || {})
-        .map(([key, header]) => [header?.name || key, String(header?.value ?? header)]);
+      let added = [];
+      const headers = () => {
+        const own = Object.entries(sent.headers || {})
+          .map(([key, header]) => [header?.name || key, String(header?.value ?? header)]);
+        const missing = added.filter(([name]) => !own.some(([other]) => other.toLowerCase() === name.toLowerCase()));
+        return [...own, ...missing];
+      };
+      const updateHeaders = () => {
+        entry.requestHeaders = headers();
+        entry.addedHeaders = added.map(([name]) => name);
+        store.touch(entry);
+      };
       const entry = store.add('net', {
         method: sent.method || options?.method, url: sent.url || options?.url || options, requestHeaders: headers(),
       });
       if (!entry) return;
       entry.responseBody.decoded = true; // by Chromium
+      addedHeaders(sent, entry.url).then((list) => {
+        added = list;
+        updateHeaders();
+      }).catch((e) => log('cannot read added headers', e));
 
       const { _write: write } = req;
       const watchWrite = safely((chunk, encoding) => store.append(entry, entry.requestBody, chunk, encoding));
@@ -96,13 +122,13 @@ function capture(electron, store, log) {
       };
       watchEvents(req, (event, ...args) => {
         if (event === 'finish') {
-          entry.requestHeaders = headers();
+          updateHeaders();
         } else if (event === 'redirect') {
           entry.redirects.push({ status: args[0], url: args[2] });
           store.touch(entry);
         } else if (event === 'response') {
           const [message] = args;
-          entry.requestHeaders = headers();
+          updateHeaders();
           store.respond(entry, message.statusCode, message.statusMessage,
             message.rawHeaders?.length ? pairs(message.rawHeaders) : objectPairs(message.headers));
           watchResponse(entry, message);
@@ -223,9 +249,18 @@ function capture(electron, store, log) {
     const { debugger: debug } = contents;
     if (pages.has(contents) || debug.isAttached()) return;
     const requests = new Map(); // session and request id -> entry
+    // Headers as they are on the wire, with cookies. They are announced separately,
+    // before or after the request or response they belong to.
+    const wireHeaders = new Map(); // session and request id -> headers of the next request
+    const wire = (headers) => objectPairs(headers).filter(([name]) => !name.startsWith(':'));
+    const setWireRequest = (entry, headers) => {
+      entry.requestHeaders = headers;
+      entry.wireRequest = true;
+      store.touch(entry);
+    };
     const send = (method, params, session) => debug.sendCommand(method, params, session);
     const enable = (session) => Promise.all([
-      send('Network.enable', { maxPostDataSize: MAX_BODY }, session),
+      send('Network.enable', { maxPostDataSize: DEFAULT_BODY }, session),
       // Workers are targets of their own. So are frames of other sites, such as the
       // captcha, which are left alone.
       send('Target.setAutoAttach', {
@@ -238,12 +273,14 @@ function capture(electron, store, log) {
       'Network.requestWillBeSent': (previous, p, key, session) => {
         if (previous && p.redirectResponse) {
           const { status, statusText, headers } = p.redirectResponse;
-          store.respond(previous, status, statusText, objectPairs(headers));
+          store.respond(previous, status, statusText, previous.wireResponse || objectPairs(headers));
           store.finish(previous);
         }
         if (/^(?:data|blob):/.test(p.request.url)) return;
         // Another site in a frame, or the page is being left. Its end is not seen here.
         if (p.type === 'Document' && !CLAUDE_PAGES.test(p.request.url)) return;
+        const early = wireHeaders.get(key);
+        wireHeaders.delete(key);
         const entry = store.add('page', {
           method: p.request.method, url: p.request.url, type: (p.type || '').toLowerCase(),
           requestHeaders: objectPairs(p.request.headers),
@@ -253,6 +290,8 @@ function capture(electron, store, log) {
           return;
         }
         requests.set(key, entry);
+        if (early) setWireRequest(entry, early);
+        if (p.redirectResponse) entry.redirectOf = previous;
         entry.responseBody.decoded = true;
         if (p.request.postData) store.append(entry, entry.requestBody, p.request.postData);
         else if (p.request.hasPostData) {
@@ -260,10 +299,26 @@ function capture(electron, store, log) {
             .then(({ postData }) => store.append(entry, entry.requestBody, postData), () => {});
         }
       },
+      'Network.requestWillBeSentExtraInfo': (entry, { headers }, key) => {
+        if (entry && !entry.wireRequest) setWireRequest(entry, wire(headers));
+        else wireHeaders.set(key, wire(headers));
+      },
       'Network.responseReceived': (entry, { response }) => {
-        if (entry) store.respond(entry, response.status, response.statusText, objectPairs(response.headers));
+        if (!entry) return;
+        store.respond(entry, response.status, response.statusText,
+          entry.wireResponse || objectPairs(response.headers));
+      },
+      'Network.responseReceivedExtraInfo': (current, { statusCode, headers }) => {
+        // The one of a redirect can arrive after the next request was announced.
+        const redirected = statusCode >= 300 && statusCode < 400 && current?.redirectOf;
+        const entry = redirected && !redirected.wireResponse ? redirected : current;
+        if (!entry || entry.wireResponse) return;
+        entry.wireResponse = wire(headers);
+        entry.responseHeaders = entry.wireResponse;
+        store.touch(entry);
       },
       'Network.loadingFinished': (entry, p, key, session) => {
+        wireHeaders.delete(key);
         if (!entry) return;
         requests.delete(key);
         // Fetching images and fonts back from the page would be a waste.
@@ -278,6 +333,7 @@ function capture(electron, store, log) {
           .then(() => store.finish(entry));
       },
       'Network.loadingFailed': (entry, p, key) => {
+        wireHeaders.delete(key);
         if (!entry) return;
         requests.delete(key);
         store.finish(entry, p.canceled ? 'canceled' : p.blockedReason || p.errorText || 'error');
