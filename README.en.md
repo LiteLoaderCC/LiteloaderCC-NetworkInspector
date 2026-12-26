@@ -87,7 +87,7 @@ Recording Claude's own pages uses their debugging connection. If a feature such 
 
 ## License
 
-[AGPL-3.0](LICENSE)
+[AGPL-3.0 + No-Claude Addendum](LICENSE)
 
 ---
 

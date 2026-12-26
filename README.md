@@ -116,7 +116,7 @@ jq -r '[.time, .method, .status, .url] | @tsv' "$(date +%F).jsonl"
 
 ## 许可证
 
-[AGPL-3.0](LICENSE)
+[AGPL-3.0 + No-Claude Addendum](LICENSE)
 
 ---
 
