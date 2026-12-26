@@ -88,3 +88,7 @@ Recording Claude's own pages uses their debugging connection. If a feature such 
 ## License
 
 [AGPL-3.0](LICENSE)
+
+---
+
+<p align="center"><strong>Community links</strong> · <a href="https://linux.do/">LINUX DO</a></p>
