@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Network inspector">
+  <defs>
+    <linearGradient id="accent" x2=".4" y2="1">
+      <stop stop-color="#f2855e"/>
+      <stop offset="1" stop-color="#e85025"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="200" height="200" rx="45"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="200" height="200" fill="url(#accent)"/>
+    <path d="M0 200L200 0v200H0Z" fill="#843923"/>
+    <g stroke="#fffaf3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <circle cx="89" cy="88" r="53" stroke-width="11"/>
+      <path d="M127 126l39 39" stroke-width="15"/>
+      <path d="M54 91h16l11-23 15 44 11-21h17" stroke-width="8"/>
+    </g>
+  </g>
+</svg>
